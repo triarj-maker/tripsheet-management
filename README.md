@@ -1,8 +1,8 @@
 # Echo Journeys Trip Management
 
-**Last Updated:** 2026-11-12
+**Last Updated:** 2026-12-23
 
-An operational app for planning Trips, creating execution-focused Trip Sheets, assigning Facilitators and Experts, and managing trip tasks. Administrators manage scheduling and accounts; assigned users access their own work through Resource View.
+An operational app for planning Trips, creating execution-focused Trip Sheets, and assigning Facilitators and Experts. Administrators manage scheduling and accounts; assigned users access their own work through Resource View.
 
 ## Stack and prerequisites
 
@@ -61,13 +61,14 @@ npx tsc --noEmit
 node tests/interface-view.mjs
 node tests/multi-role-permissions.mjs
 node tests/stage2a-team-actions.mjs
-node tests/trip-tasks.mjs
+node tests/trip-detail-presentation.mjs
+node tests/trip-sheet-operations.mjs
 node tests/resource-assignment-schedule.mjs
 node tests/template-destinations.mjs
 node tests/template-archive.mjs
 ```
 
-These application tests use source inspection and/or transpiled modules with mocked boundaries; they do not establish live Supabase security or browser behavior. Database regression runners under `sql/tests/` use disposable PGlite fixtures and require an explicitly supplied local PGlite module path. PGlite is not a project dependency. See the [multi-role runbook](sql/verification/20261009_stage2b_runbook.md) and [task runbook](sql/verification/20261010_trip_task_runbook.md) before database validation. Do not point fixture tests at production.
+These application tests use source inspection and/or transpiled modules with mocked boundaries; they do not establish live Supabase security or browser behavior. Database regression runners under `sql/tests/` use disposable PGlite fixtures and require an explicitly supplied local PGlite module path. PGlite is not a project dependency. See the [multi-role runbook](sql/verification/20261009_stage2b_runbook.md) before database validation. Do not point fixture tests at production.
 
 ## Build and deployment
 
@@ -75,11 +76,12 @@ Vercel is the hosting target. Configure environment variables for the intended d
 
 [vercel.json](vercel.json) schedules `/api/cron/auto-archive-trips` at `0 2 * * *` (UTC). The authenticated handler currently returns `disabled: true` and changes no data; this is not an automated notification job.
 
-After a release, verify login, Admin/Resource View switching, personal assignment scoping, and affected scheduling/task/PDF flows with appropriate test accounts. Local tests and repository SQL are not proof of production deployment or current RLS configuration.
+After a release, verify login, Admin/Resource View switching, personal assignment scoping, and affected scheduling/PDF flows with appropriate test accounts. Local tests and repository SQL are not proof of production deployment or current RLS configuration.
 
 ## Recent Changes
 
 | Date | Change | Description |
 |---|---|---|
+| 2026-12-23 | Retire Tasks application | Updated current scope and regression commands for the Trips workspace. |
 | 2026-11-12 | Add template regression commands | Listed direct test commands for destination handling, duplication and archive/restore behavior. |
 | 2026-11-12 | Establish project onboarding reference | Replaced starter text with verified setup, configuration names, commands, deployment boundaries, and core documentation links. |

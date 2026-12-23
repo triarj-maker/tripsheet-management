@@ -3,7 +3,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import Link from 'next/link'
 import DeleteTripSheetButton from '@/app/dashboard/trip-sheets/DeleteTripSheetButton'
-import DuplicateTripSheetButton from '@/app/dashboard/trip-sheets/DuplicateTripSheetButton'
 
 const itemClass = 'w-full justify-start rounded-lg border-transparent px-3 py-2 text-left hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-emerald-700'
 
@@ -62,9 +61,17 @@ export default function TripSheetActionsMenu({ tripSheetId, tripId, title }: {
             trigger.current?.focus()
           }
         }}>
-        <Link href={`/trip-sheets/${tripSheetId}`} className={`ui-button ${itemClass}`}>View</Link>
-        <DuplicateTripSheetButton tripSheetId={tripSheetId} tripId={tripId} className={itemClass} />
-        <DeleteTripSheetButton tripSheetId={tripSheetId} tripId={tripId} className={`${itemClass} text-red-700`} />
+        <div className="flex w-full min-w-0 flex-col items-stretch whitespace-normal">
+          <Link href={`/trip-sheets/${tripSheetId}`} className={`ui-button ${itemClass}`}>View</Link>
+          <Link
+            href={`/dashboard/trip-sheets/new?${new URLSearchParams({ tripId, duplicateFrom: tripSheetId })}`}
+            prefetch={false}
+            className={`ui-button ${itemClass}`}
+          >
+            Duplicate
+          </Link>
+          <DeleteTripSheetButton tripSheetId={tripSheetId} tripId={tripId} className={`${itemClass} text-red-700`} />
+        </div>
       </div>
     </>
   )

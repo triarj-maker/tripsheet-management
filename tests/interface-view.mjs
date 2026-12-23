@@ -120,15 +120,23 @@ eq(await loginPath(make(false,['expert']),'admin'),'/my-trips');
 // Navigation exposes the switcher only in an authorized Admin context.
 const jsx={Fragment:Symbol('fragment'),jsx:(type,props,key)=>({type,props,key}),jsxs:(type,props,key)=>({type,props,key})};
 const Switcher=()=>null;
+let navigationPath='/dashboard/overview';
 const nav=load(await compile('../app/dashboard/AdminNav.tsx'),{
   'react/jsx-runtime':jsx,
   'next/link':{default:'link'},
+  'next/navigation':{usePathname:()=>navigationPath},
+  react:{useState:initial=>[initial,()=>{}],useRef:()=>({current:null})},
   '@/app/components/InterfaceViewSwitcher':{default:Switcher},
+  '@/app/components/InterfaceViewPreferenceProvider':{useInterfaceViewPreference:()=> 'admin'},
   '@/lib/roles':roles,
 });
 function elements(value,out=[]) {
   if(Array.isArray(value)) {for(const child of value) elements(child,out);return out;}
-  if(value && typeof value==='object') {out.push(value);elements(value.props?.children,out);}
+  if(value && typeof value==='object') {
+    if(value.type===Switcher) {out.push(value);return out;}
+    if(typeof value.type==='function') return elements(value.type(value.props ?? {}),out);
+    out.push(value);elements(value.props?.children,out);
+  }
   return out;
 }
 const switcher=load(await compile('../app/components/InterfaceViewSwitcher.tsx'),{
@@ -139,18 +147,22 @@ const switcherTree=elements(switcher.default({currentView:'resource',className:'
 const switcherButtons=switcherTree.filter(node=>node.type==='button');
 eq(switcherTree.some(node=>node.type==='div' && node.props.className.includes('inline-grid') && node.props.className.includes('w-full')),true);
 eq(switcherButtons.length,2);
-eq(switcherButtons.find(node=>node.props.children==='Resource View').props['aria-pressed'],true);
+eq(switcherButtons.find(node=>node.props.children==='My Work').props['aria-pressed'],true);
 eq(switcherButtons.find(node=>node.props.children==='Admin View').props['aria-pressed'],false);
 for(const [admin,codes] of combinations) {
+  navigationPath='/my-trips';
   const tree=elements(nav.default({current:'my-trips',profile:make(admin,codes),view:'resource'}));
   const switchers=tree.filter(node=>node.type===Switcher);
   const labels=tree.filter(node=>node.type==='link').map(node=>node.props.children).filter(value=>typeof value==='string');
-  eq(switchers.length,admin?2:0); // One desktop and one mobile; responsive CSS shows one.
-  eq(admin?switchers.some(node=>node.props.className==='w-full'):false,admin);
+  eq(switchers.length,admin?1:0); // Sidebar switcher; mobile personal navigation is the bottom bar.
+  eq(admin?switchers[0]?.props.currentView==='resource':true,true);
   eq(labels.includes('Overview'),false);
   eq(labels.includes('My Trips'),true);
   eq(labels.includes('My Trip Sheets'),true);
+  eq(labels.includes('My Tasks'),false);
+  eq(labels.includes('Tasks'),false);
 }
+navigationPath='/dashboard/overview';
 const adminTree=elements(nav.default({current:'overview'}));
 const adminSwitchers=adminTree.filter(node=>node.type===Switcher);
 const adminLabels=adminTree.filter(node=>node.type==='link').map(node=>node.props.children);
@@ -159,6 +171,21 @@ eq(adminSwitchers.some(node=>node.props.className==='w-full'),true);
 eq(adminLabels.includes('Overview'),true);
 eq(adminLabels.includes('My Trips'),false);
 eq(adminLabels.includes('My Trip Sheets'),false);
+eq(adminLabels.includes('Tasks'),false);
+eq(adminLabels.includes('My Tasks'),false);
 eq(elements(nav.default({current:'my-trips',profile:make(true,['facilitator'],false),view:'resource'})).some(node=>node.type===Switcher),false);
+
+// Old bookmarks retain the existing access guards and land in the appropriate workspace.
+let retiredProfile=make(true,[]);
+const retiredTasks=load(await compile('../app/dashboard/tasks/page.tsx'),{
+  'next/navigation':{redirect},
+  '@/app/dashboard/lib':{requireAdminOrResource:async()=>({profile:retiredProfile})},
+  '@/lib/roles':roles,
+});
+await assert.rejects(retiredTasks.default(),error=>error.path==='/dashboard/trips');checks++;
+retiredProfile=make(false,['expert']);
+await assert.rejects(retiredTasks.default(),error=>error.path==='/my-trips');checks++;
+const retiredMyTasks=load(await compile('../app/my-tasks/page.tsx'),{'next/navigation':{redirect}});
+assert.throws(retiredMyTasks.default,error=>error.path==='/my-trips');checks++;
 
 console.log(`PASS: ${checks} interface-view assertions.`);

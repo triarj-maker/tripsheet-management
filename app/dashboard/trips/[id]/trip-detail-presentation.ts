@@ -23,25 +23,6 @@ export function formatTripSheetDay(date: string | null) {
   }).format(new Date(timestamp))
 }
 
-export type TripDetailQuery = {
-  error?: string
-  success?: string
-  task?: string
-  newTask?: string
-  tab?: string
-}
-export function getTripDetailTab(query: TripDetailQuery) {
-  return query.task || query.newTask === '1' || query.tab === 'tasks' ? 'tasks' : 'trip-sheets'
-}
-export function tripDetailTabHref(tripId: string, query: TripDetailQuery, tab: 'trip-sheets' | 'tasks') {
-  const params = new URLSearchParams()
-  for (const [key, value] of Object.entries(query)) if (value) params.set(key, value)
-  params.set('tab', tab)
-  // Explicitly leaving Tasks closes its panel; old task deep links still open Tasks.
-  if (tab === 'trip-sheets') { params.delete('task'); params.delete('newTask') }
-  return `/dashboard/trips/${tripId}?${params}`
-}
-
 export type OperationalTripSheet = {
   id: string
   title: string | null

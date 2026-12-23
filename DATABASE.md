@@ -1,6 +1,6 @@
 # Echo Journeys — Database Reference
 
-**Last Updated:** 2026-11-12
+**Last Updated:** 2026-12-23
 
 ## Scope and evidence
 
@@ -18,7 +18,7 @@ Evidence labels throughout this document:
 
 `lib/supabase/server.ts` creates a cookie-backed SSR client with the public API key; `lib/supabase/client.ts` supplies browser access. Server actions handle mutations. `lib/supabase/admin.ts` is server-only and uses the service-role key for explicitly guarded administrative operations; this credential must never reach browser code. Service access bypasses ordinary RLS and needs its own application authorization.
 
-`app/dashboard/lib.ts` retrieves the authenticated user with `auth.getUser()`, loads their profile plus memberships, and rejects missing/inactive profiles. `requireAdmin()` requires active `is_admin`; assigned-work helpers allow active Admins or Facilitator/Expert memberships. Personal queries explicitly scope assignments/tasks to the logged-in UUID, including when that user is an Admin. These guards do not establish direct Data API row isolation.
+`app/dashboard/lib.ts` retrieves the authenticated user with `auth.getUser()`, loads their profile plus memberships, and rejects missing/inactive profiles. `requireAdmin()` requires active `is_admin`; assigned-work helpers allow active Admins or Facilitator/Expert memberships. Personal queries explicitly scope assignments to the logged-in UUID, including when that user is an Admin. These guards do not establish direct Data API row isolation.
 
 ## Core tables
 
@@ -154,7 +154,7 @@ Both UUID PKs default to `gen_random_uuid()`; timestamp columns above default to
 
 ### `trip_tasks` and `trip_task_comments`
 
-**Purpose:** administrative tasks and assignee execution/comments. **DDL** in [task migration](sql/20261010_trip_task_management.sql):
+**Historical purpose:** administrative tasks and assignee execution/comments. The Tasks application has been removed; its tables, records, policies and migrations are retained. **DDL** in [task migration](sql/20261010_trip_task_management.sql):
 
 - `trip_tasks`: PK `id uuid default gen_random_uuid()`; required `trip_id uuid` FK to Trips (cascade); optional `trip_sheet_id uuid`; optional `assigned_to uuid`, required `created_by uuid`, optional `completed_by uuid`, all profile FKs.
 - Composite FK `(trip_sheet_id, trip_id)` → `trip_sheets(id, trip_id)` enforces same-parent linkage when a sheet is supplied.
@@ -162,6 +162,8 @@ Both UUID PKs default to `gen_random_uuid()`; timestamp columns above default to
 - Completion check ties completed state to completion actor/time. Triggers manage completion metadata and restrict assignees to completion/reopening; assignment targets must be eligible active Team members when assigned/reassigned.
 - Indexes on Trip, Trip Sheet, `(assigned_to, status, due_at)`, `(status, due_at)`.
 - `trip_task_comments`: PK `id uuid default gen_random_uuid()`; required `task_id uuid` FK cascade, required `author_id uuid` profile FK, required nonblank `body text` (≤4,000), `created_at timestamptz not null default now()`; `(task_id, created_at)` index. Append-only except parent-task cascade deletion.
+
+**Remaining deletion dependency:** the composite task-to-sheet FK has the default `NO ACTION` delete behavior, and can block deleting linked sheets. The Trip FK cascades to tasks and comments. Task guards may reject unauthorized cascades. Existing application deletion flows remove assignments before deleting sheets, so a failed sheet deletion can leave staffing removed. If installed, these constraints still apply after the UI removal. A separately approved minimal follow-up to preserve historical task records and IDs during Trip/Trip Sheet deletion is to drop only the two task FKs referencing operational Trips and Trip Sheets, after verifying their live names and definitions. Existing task/comment tables and other constraints can remain. No schema change or live verification was performed for this removal.
 
 ### Private implementation objects
 
@@ -208,6 +210,7 @@ Obtain a current, reviewed schema-only export or read-only catalog report before
 
 | Date | Change | Description |
 |---|---|---|
+| 2026-12-23 | Record retired task dependencies | Retained historical task schema and documented outstanding deletion behavior; no schema or data changes. |
 | 2026-11-12 | Document template lifecycle access | Recorded timestamp-only archive/restore, idempotence, active-template creation guards and preservation of historical references without schema changes. |
 | 2026-11-12 | Record template destination/archive schema | Added owner-reported manual schema changes, the unexecuted migration, nullable destination use and duplicate archive/card-copy behavior, with live-metadata caveats. |
 | 2026-11-12 | Establish evidence-based database baseline | Created current table/relationship, permission/RLS and schema-management reference; documented presentation-only Trip grouping and explicit live-schema gaps. |

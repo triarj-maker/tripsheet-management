@@ -8,10 +8,6 @@ import { getConflictingTripSheetIds } from '@/app/dashboard/calendar/conflicts'
 import { getPermissionLabel, isAdminRole } from '@/lib/roles'
 import { getTripColorStyle } from '@/lib/trip-colors'
 import { getCurrentDateStringInAppTimeZone } from '@/lib/time'
-import { isTaskOverdue, type TaskListItem } from '@/lib/trip-tasks'
-import TaskList from '@/app/tasks/TaskList'
-import TaskDetailPanel from '@/app/tasks/TaskDetailPanel'
-import type { TaskComment } from '@/app/tasks/types'
 import {
   formatTripCustomerSummary,
   formatTripTypeLabel,
@@ -31,7 +27,7 @@ import { requireAdmin } from '../../lib'
 import BulkTripSheetAssignmentForm from './BulkTripSheetAssignmentForm'
 import DownloadTripPdfButton from './DownloadTripPdfButton'
 import TripHeader from './TripHeader'
-import { getTripDetailTab, tripDetailTabHref } from './trip-detail-presentation'
+import TripDetailTabs from './TripDetailTabs'
 
 type TripDetailPageProps = {
   params: Promise<{
@@ -40,6 +36,7 @@ type TripDetailPageProps = {
   searchParams: Promise<{
     error?: string
     success?: string
+    toast?: string
     task?: string
     tab?: string
     newTask?: string
@@ -206,6 +203,15 @@ export default async function TripDetailPage({
   const [{ id }, query] = await Promise.all([params, searchParams])
   const { supabase, profile } = await requireAdmin()
 
+  // Retired workspace URLs return to the same Trip's itinerary.
+  if (query.tab !== undefined || query.task !== undefined || query.newTask !== undefined) {
+    const feedback = new URLSearchParams()
+    for (const key of ['error', 'success', 'toast'] as const) {
+      if (query[key]) feedback.set(key, query[key])
+    }
+    redirect(`/dashboard/trips/${encodeURIComponent(id)}${feedback.size ? `?${feedback}` : ''}`)
+  }
+
   const { data, error } = await supabase
     .from('trips')
     .select(
@@ -298,29 +304,14 @@ export default async function TripDetailPage({
   const hasTripConflict = tripSheetIds.some((tripSheetId) =>
     conflictingTripSheetIds.has(tripSheetId)
   )
-  const { data: latestNotificationData, error: latestNotificationError } = await supabase
+  const { data: notificationData, error: latestNotificationError } = await supabase
     .from('trip_notifications')
     .select('sent_at, status, recipient_count, success_count')
     .eq('trip_id', id)
     .order('sent_at', { ascending: false })
-    .limit(1)
-    .maybeSingle()
+    .limit(100)
 
-  const latestNotification =
-    (latestNotificationData as TripNotificationSummaryRow | null) ?? null
-  const { data: taskData, error: tasksError } = await supabase
-    .from('trip_tasks')
-    .select('id, title, description, trip_id, trip_sheet_id, assigned_to, due_at, status, completed_at, trip:trips(id, title), trip_sheet:trip_sheets(id, title), assignee:profiles!trip_tasks_assigned_to_fkey(id, full_name, email)')
-    .eq('trip_id', id)
-  const tasks = (taskData as TaskListItem[] | null) ?? []
-  const selectedTask = query.task ? tasks.find((task) => task.id === query.task) ?? null : null
-  const { data: taskCommentData, error: taskCommentsError } = selectedTask
-    ? await supabase
-        .from('trip_task_comments')
-        .select('id, body, created_at, author:profiles!trip_task_comments_author_id_fkey(id, full_name, email)')
-        .eq('task_id', selectedTask.id)
-        .order('created_at')
-    : { data: [], error: null }
+  const notificationHistory = (notificationData as TripNotificationSummaryRow[] | null) ?? []
   const resourcesById = new Map<string, ResourceProfile>()
   const assignedTripSheetCountByResourceUserId = new Map<string, number>()
 
@@ -369,15 +360,10 @@ export default async function TripDetailPage({
     conflictTripSheetsError?.message ||
     conflictAssignmentsError?.message ||
     latestNotificationError?.message ||
-    tasksError?.message ||
-    taskCommentsError?.message ||
     null
   const destinationName = getDestinationName(trip.destination_ref, 'Unknown destination')
   const tripColorStyle = getTripColorStyle(trip.trip_color)
   const returnPath = `/dashboard/trips/${trip.id}`
-  const tasksPath = `${returnPath}?tab=tasks`
-  const activeTab = getTripDetailTab(query)
-  const overdueCount = tasks.filter(task => isTaskOverdue(task)).length
   const calendarWeekHref = buildCalendarWeekHref(trip.start_date)
   const visibleTripState = getVisibleTripState({
     workflowState: trip.workflow_state,
@@ -394,8 +380,10 @@ export default async function TripDetailPage({
         : 'Notifications are only available for Active trips.'
 
   return (
-    <>
+    <div className="admin-trip-detail">
       <AdminNav current="trips" />
+
+      <Link href="/dashboard/trips" className="admin-trip-breadcrumb">Trips <span aria-hidden="true">/</span> {trip.title ?? 'Trip'}</Link>
 
       {query.error ? <p className="app-banner-error">{query.error}</p> : null}
       {query.success ? <p className="app-banner-success">{query.success}</p> : null}
@@ -443,60 +431,10 @@ export default async function TripDetailPage({
             />
           ) : null}
         </>}
-        secondaryDetails={<>
-          <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
-            <div><dt className="text-gray-500">Trip Type</dt><dd>{formatTripTypeLabel(trip.trip_type)}</dd></div>
-            <div><dt className="text-gray-500">Phone</dt><dd>{formatValue(trip.phone_number)}</dd></div>
-          </dl>
-        {latestNotification ? (
-          <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-4 py-3">
-            <p className="text-xs font-medium uppercase tracking-wide text-gray-500">
-              Last Notified
-            </p>
-            <div className="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-sm text-gray-700">
-              <p>
-                <span className="font-medium text-gray-900">When:</span>{' '}
-                {formatUpdatedAt(latestNotification.sent_at)}
-              </p>
-              <p>
-                <span className="font-medium text-gray-900">Status:</span>{' '}
-                {latestNotification.status ?? '-'}
-              </p>
-              <p>
-                <span className="font-medium text-gray-900">Recipients:</span>{' '}
-                {(latestNotification.success_count ?? 0)}/
-                {latestNotification.recipient_count ?? 0}
-              </p>
-            </div>
-          </div>
-        ) : null}
-        </>}
       />
       {errorMessage ? <p className="app-banner-error">{errorMessage}</p> : null}
-      <nav aria-label="Trip workspace" className="mb-4 flex flex-wrap gap-2">
-        <Link id="trip-sheets-tab" href={tripDetailTabHref(trip.id, query, 'trip-sheets')} aria-current={activeTab === 'trip-sheets' ? 'page' : undefined} className={`ui-button ${activeTab === 'trip-sheets' ? 'ui-button-primary' : 'ui-button-secondary'}`}>
-          Trip Sheets ({tripSheets.length})
-        </Link>
-        <Link id="tasks-tab" href={tripDetailTabHref(trip.id, query, 'tasks')} aria-current={activeTab === 'tasks' ? 'page' : undefined} className={`ui-button ${activeTab === 'tasks' ? 'ui-button-primary' : 'ui-button-secondary'}`}>
-          Tasks ({tasks.length}){overdueCount ? ` · ${overdueCount} overdue` : ''}
-        </Link>
-      </nav>
-
-      {activeTab === 'tasks' ? <section aria-labelledby="tasks-tab" className="app-section-card mb-5 space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-semibold text-gray-900">Tasks</h2>
-            <p className="mt-1 text-sm text-gray-600">Operational work for this Trip.</p>
-          </div>
-          <Link href={`${tasksPath}&newTask=1`} className="ui-button ui-button-primary">
-            Create task
-          </Link>
-        </div>
-        <TaskList tasks={tasks} refreshOnStatusChange hrefForTask={(taskId) => `${tasksPath}&task=${taskId}`} />
-      </section> : null}
-
-      <section hidden={activeTab !== 'trip-sheets'} aria-labelledby="trip-sheets-tab" className="app-section-card space-y-4">
-        <BulkTripSheetAssignmentForm
+      <TripDetailTabs
+        sheets={<section aria-label="Trip Sheets" className="app-section-card space-y-4"><BulkTripSheetAssignmentForm
           key={trip.id}
           tripId={trip.id}
           returnPath={returnPath}
@@ -508,23 +446,23 @@ export default async function TripDetailPage({
             ...sheet,
             assignedUsers: (assignedResourcesByTripSheetId.get(sheet.id) ?? []).map(({ resourceUserId, label }) => ({ resourceUserId, label })),
           }))}
-        />
-      </section>
-
-      {(query.newTask === '1' || selectedTask) ? (
-        <TaskDetailPanel
-          task={selectedTask}
-          comments={(taskCommentData as TaskComment[] | null) ?? []}
-          trips={[{ id: trip.id, title: trip.title }]}
-          tripSheets={tripSheets.map(({ id: sheetId, trip_id, title }) => ({ id: sheetId, trip_id, title }))}
-          assignees={activeResources.map(({ id: profileId, full_name, email }) => ({ id: profileId, full_name, email }))}
-          isAdmin
-          returnTo={tasksPath}
-          closeHref={tasksPath}
-          lockedTripId={trip.id}
-        />
-      ) : null}
-
-    </>
+        /></section>}
+        details={<section className="app-section-card"><h2 className="admin-trip-section-heading">Trip details</h2><dl className="admin-trip-facts">
+          <div><dt>Customer</dt><dd>{formatTripCustomerSummary(trip)}</dd></div>
+          <div><dt>Trip Type</dt><dd>{formatTripTypeLabel(trip.trip_type)}</dd></div>
+          <div><dt>Destination</dt><dd>{destinationName}</dd></div>
+          <div><dt>Phone</dt><dd>{formatValue(trip.phone_number)}</dd></div>
+          <div><dt>Adults</dt><dd>{trip.adult_count ?? 0}</dd></div>
+          <div><dt>Children</dt><dd>{trip.kid_count ?? 0}</dd></div>
+          <div><dt>Dates</dt><dd>{formatDate(trip.start_date)} – {formatDate(trip.end_date)}</dd></div>
+        </dl></section>}
+        notifications={<section className="app-section-card"><div className="admin-trip-section-title"><h2 className="admin-trip-section-heading">Notification history</h2><span>{notificationHistory.length} sent</span></div>
+          {notificationHistory.length ? <ul className="admin-notification-history">{notificationHistory.map((notification, index) => <li key={`${notification.sent_at ?? 'unsent'}-${index}`}>
+            <div><strong>{formatUpdatedAt(notification.sent_at)}</strong><span>{notification.status ?? 'Status unavailable'}</span></div>
+            <p>{notification.success_count ?? 0} of {notification.recipient_count ?? 0} recipients notified</p>
+          </li>)}</ul> : <p className="admin-trip-empty">No notifications have been sent for this trip.</p>}
+        </section>}
+      />
+    </div>
   )
 }

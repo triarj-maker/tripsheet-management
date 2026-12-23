@@ -20,6 +20,7 @@ export default function InterfaceViewSwitcher({
   return (
     <div
       className={`inline-grid grid-cols-2 items-center gap-1 rounded-md border border-zinc-300 bg-zinc-100 p-1 ${className}`}
+      role="group"
       aria-label="Interface view"
     >
       {(['admin', 'resource'] as const).map((view) => (
@@ -31,7 +32,7 @@ export default function InterfaceViewSwitcher({
             disabled={currentView === view}
             className={`${optionClass(currentView === view)} w-full`}
           >
-            {view === 'admin' ? 'Admin View' : 'Resource View'}
+            {view === 'admin' ? 'Admin View' : 'My Work'}
           </button>
         </form>
       ))}

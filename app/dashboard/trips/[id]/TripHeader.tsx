@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react'
 
-export default function TripHeader({ title, state, badgeClass, colorStyle, customer, destination, dates, adults, childrenCount, actions, secondaryDetails }: {
+export default function TripHeader({ title, state, badgeClass, colorStyle, customer, destination, dates, adults, childrenCount, actions }: {
   title: string
   state: string
   badgeClass: string
@@ -11,10 +11,9 @@ export default function TripHeader({ title, state, badgeClass, colorStyle, custo
   adults: number
   childrenCount: number
   actions: ReactNode
-  secondaryDetails: ReactNode
 }) {
   return (
-    <header className="app-section-card mb-4 space-y-3">
+    <header className="app-section-card admin-trip-header mb-4 space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="app-page-title flex flex-wrap items-center gap-2">
@@ -26,10 +25,6 @@ export default function TripHeader({ title, state, badgeClass, colorStyle, custo
         </div>
         <div className="flex flex-wrap items-start gap-2">{actions}</div>
       </div>
-      <details className="border-t border-zinc-200 pt-2">
-        <summary className="cursor-pointer rounded text-sm font-medium text-gray-700 focus-visible:outline-2 focus-visible:outline-emerald-700">Trip details and notification history</summary>
-        <div className="mt-3 space-y-3">{secondaryDetails}</div>
-      </details>
     </header>
   )
 }

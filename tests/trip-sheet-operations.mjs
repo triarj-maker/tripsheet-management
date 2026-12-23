@@ -207,25 +207,112 @@ confirmDelete = true; deletePrevented = false
 Delete({ tripSheetId: 'a', tripId: 'trip' }).props.onSubmit({ preventDefault() { deletePrevented = true } })
 assert(!deletePrevented)
 let refIndex = 0, focusCount = 0, hideCount = 0, position
-const menuRefs = [{ current: { getBoundingClientRect: () => ({ right: 370, top: 550, bottom: 590 }), focus() { focusCount++ } } }, { current: { hidePopover() { hideCount++ }, querySelector: () => ({ focus() { focusCount++ } }) } }]
+let triggerRect = { right: 370, top: 550, bottom: 590 }
+const viewport = { innerWidth: 375, innerHeight: 600 }
+const menuRefs = [{ current: { getBoundingClientRect: () => triggerRect, focus() { focusCount++ } } }, { current: { hidePopover() { hideCount++ }, querySelector: () => ({ focus() { focusCount++ } }) } }]
 const Duplicate = (await load('../app/dashboard/trip-sheets/DuplicateTripSheetButton.tsx', {
   'react/jsx-runtime': jsx, '@/app/components/ActionLinkButton': { default: Null },
 })).default
 const Menu = (await load('../app/dashboard/trips/[id]/TripSheetActionsMenu.tsx', {
   'react/jsx-runtime': jsx, 'next/link': { default: Link },
   react: { useId: () => 'menu', useRef: () => menuRefs[refIndex++], useState: value => [value, next => { position = next }], useEffect() {} },
-  '@/app/dashboard/trip-sheets/DeleteTripSheetButton': { default: Delete }, '@/app/dashboard/trip-sheets/DuplicateTripSheetButton': { default: Duplicate },
-}, { window: { innerWidth: 375, innerHeight: 600 } })).default
+  '@/app/dashboard/trip-sheets/DeleteTripSheetButton': { default: Delete },
+}, { window: viewport })).default
 const menu = Menu({ tripSheetId: 'a', tripId: 'trip', title: 'Pick-up' })
 const [trigger, panel] = menu.props.children
 trigger.props.onClick()
 assert(position.left >= 8 && position.left + 184 <= 375 && position.top + 156 < 600)
 assert.equal(trigger.props['aria-label'], 'More actions for Pick-up')
 assert.equal(panel.props.popover, 'auto')
+// The row container inherits whitespace-nowrap. Keep the layout on an inner
+// wrapper so a native closed popover stays hidden and every action gets a row.
+assert(!panel.props.className.split(' ').includes('flex'))
+assert(!panel.props.style.display)
+const actionStack = panel.props.children
+assert.equal(actionStack.type, 'div')
+for (const className of ['flex', 'flex-col', 'w-full', 'min-w-0', 'items-stretch', 'whitespace-normal']) {
+  assert(actionStack.props.className.split(' ').includes(className))
+}
+assert.equal(actionStack.props.children.length, 3)
+for (const action of actionStack.props.children) {
+  assert(action.props.className.split(' ').includes('w-full'))
+}
 panel.props.onToggle({ newState: 'open' })
 panel.props.onKeyDown({ key: 'Escape', preventDefault() {} })
 assert(focusCount === 2 && hideCount === 1)
-const duplicate = nodes(menu).find(node => node.type === Duplicate)
-assert.equal(Duplicate(duplicate.props).props.href, '/dashboard/trip-sheets/new?tripId=trip&duplicateFrom=a')
+const duplicate = nodes(menu).find(node => node.type === Link && node.props.children === 'Duplicate')
+assert.equal(duplicate.props.href, '/dashboard/trip-sheets/new?tripId=trip&duplicateFrom=a')
+assert.equal(Duplicate({ tripSheetId: 'a', tripId: 'trip' }).props.href, duplicate.props.href)
 assert(nodes(menu).some(node => node.type === Link && node.props.href === '/trip-sheets/a'))
-console.log('PASS: loaded-data search/grouping; controlled, filtered and hidden selection; error/success submission; compact rows/header; removed trip-wide UI; matching/all clear; inactive names; routes/delete confirmation and popover focus/Escape/placement.')
+
+// Follow each rendered row's Duplicate action to the existing read-only prefill
+// page, in narrow and wide viewport placement scenarios.
+const sheetHelpers = await load('../lib/trip-sheets.ts')
+const roles = await load('../lib/roles.ts')
+const Form = () => null
+let authorized = true, reads = []
+const NewSheetPage = (await load('../app/dashboard/trip-sheets/new/page.tsx', {
+  'react/jsx-runtime': jsx, 'next/navigation': { redirect(path) { throw Error(path) } },
+  '@/app/dashboard/AdminNav': { default: Null }, '@/lib/roles': roles, '@/lib/trip-sheets': sheetHelpers,
+  './TripSheetForm': { default: Form },
+  '../lib': { requireAdmin: async () => {
+    if (!authorized) throw Error('denied')
+    return { supabase: { from(table) {
+      const query = { table, filters: {} }; reads.push(query)
+      const result = () => ({ data: table === 'trips' ? { id: query.filters.id, title: 'Parent trip' }
+        : table === 'trip_sheets' ? { ...sheets.find(row => row.id === query.filters.id), trip_id: 'trip', transportation_info: `Transport ${query.filters.id}` }
+        : [], error: null })
+      const q = { select() { return q }, eq(key, value) { query.filters[key] = value; return q }, is() { return q }, order() { return q },
+        maybeSingle() { return Promise.resolve(result()) }, then(resolve, reject) { return Promise.resolve(result()).then(resolve, reject) } }
+      return q
+    } } }
+  } },
+})).default
+
+const rowMenus = nodes(groupTree).filter(node => node.type === MenuStub)
+assert.equal(rowMenus.length, sheets.length)
+for (const width of [375, 1440]) {
+  viewport.innerWidth = width
+  triggerRect = { right: width - 5, top: 100, bottom: 132 }
+  for (const rowMenu of rowMenus) {
+    const row = sheets.find(sheet => sheet.id === rowMenu.props.tripSheetId)
+    assert(row && rowMenu.props.tripId === 'trip')
+    refIndex = 0
+    const rowActions = Menu(rowMenu.props)
+    const [rowTrigger, rowPanel] = rowActions.props.children
+    rowTrigger.props.onClick()
+    assert(position.left >= 8 && position.left + 184 <= width)
+    assert(position.top >= 8 && position.top + 156 <= viewport.innerHeight)
+    const [view, duplicateAction, remove] = rowPanel.props.children.props.children
+    assert.equal(view.props.href, `/trip-sheets/${row.id}`)
+    assert.equal(remove.type, Delete)
+    assert.equal(remove.props.tripSheetId, row.id)
+    assert.equal(duplicateAction.type, Link)
+    assert.equal(duplicateAction.props.children, 'Duplicate')
+    const href = duplicateAction.props.href
+    assert.equal(href, Duplicate({ tripSheetId: row.id, tripId: 'trip' }).props.href)
+    const query = Object.fromEntries(new URL(href, 'https://example.test').searchParams)
+    assert.equal(query.tripId, 'trip')
+    assert.equal(query.duplicateFrom, row.id)
+    reads = []
+    const page = await NewSheetPage({ searchParams: Promise.resolve(query) })
+    const form = nodes(page).find(node => node.type === Form)
+    assert.equal(form.props.trip.id, 'trip')
+    assert.equal(form.props.initialValues.title, sheetHelpers.buildDuplicatedTripSheetTitle(row.title))
+    assert.equal(form.props.initialValues.start_date, row.start_date)
+    assert.equal(form.props.initialValues.start_time, row.start_time)
+    assert.equal(form.props.initialValues.end_date, row.end_date)
+    assert.equal(form.props.initialValues.end_time, row.end_time)
+    assert.equal(form.props.initialValues.transportation_info, `Transport ${row.id}`)
+    assert.equal(form.props.initialValues.body, '')
+    assert.equal(form.props.initialValues.template_id, '')
+    assert(reads.some(query => query.table === 'trip_sheets' && query.filters.id === row.id))
+  }
+}
+const wrongParent = await NewSheetPage({ searchParams: Promise.resolve({ tripId: 'other', duplicateFrom: 'a' }) })
+assert(renderToStaticMarkup(wrongParent).includes('Trip sheet belongs to a different trip.'))
+assert.equal(nodes(wrongParent).find(node => node.type === Form).props.initialValues, undefined)
+authorized = false; reads = []
+await assert.rejects(NewSheetPage({ searchParams: Promise.resolve({ tripId: 'trip', duplicateFrom: 'a' }) }), /denied/)
+assert.equal(reads.length, 0)
+console.log('PASS: loaded-data search/grouping; controlled, filtered and hidden selection; error/success submission; compact rows/header; removed trip-wide UI; matching/all clear; inactive names; routes/delete confirmation, desktop/mobile popover placement and focus/Escape; per-row Duplicate links, existing prefills and authorization.')

@@ -1,10 +1,10 @@
 # Echo Journeys — Project Context
 
-**Last Updated:** 2026-11-12
+**Last Updated:** 2026-12-23
 
 ## Purpose and scope
 
-Echo Journeys Trip Management supports travel-program planning and field execution. Trips are parent planning entities; Trip Sheets are child execution units assigned to people. The current implementation includes trip planning, templates and module cards, calendars and conflict indicators, Team administration, manual Trip notifications, tasks/comments, personal work views, and downloadable itineraries and resource schedules.
+Echo Journeys Trip Management supports travel-program planning and field execution. Trips are parent planning entities; Trip Sheets are child execution units assigned to people. The current implementation includes trip planning, templates and module cards, calendars and conflict indicators, Team administration, manual Trip notifications, personal work views, and downloadable itineraries and resource schedules.
 
 This document describes repository behavior. It does not certify production configuration. [DATABASE.md](DATABASE.md) distinguishes SQL evidence, application usage, and live-state gaps. [README.md](README.md) covers setup and checks; [AGENTS.md](AGENTS.md) contains agent rules. `DATABASE_CONTEXT.md` and older SQL runbooks remain historical references; their stage-specific statements are not the current authorization specification.
 
@@ -30,7 +30,7 @@ Team forms save independent checkboxes through the atomic `save_profile_permissi
 
 Active Admins may select Admin View or Resource View. The validated, per-user browser cookie is a preference, not authorization. Admin deep links remain available regardless of that preference. Resource routes always retain personal scoping, even for Admins; personal Trip Sheet detail checks the logged-in user's assignment.
 
-Admin navigation: Overview, Trips, Calendar, Companies, Schools, Templates, Team, Tasks, and Profile. Resource navigation: My Trips, My Trip Sheets, My Tasks, and Profile. On mobile the Admin view switcher has its own full-width row above workspace navigation. Navigation labels and retained route names differ: Team still uses `/dashboard/resources`, whose page heading currently says Resources.
+Admin navigation: Overview, Trips, Calendar, Companies, Schools, Templates, Team, and Profile. Resource navigation: My Trips, My Trip Sheets, and Profile. On mobile the Admin view switcher has its own full-width row above workspace navigation. Navigation labels and retained route names differ: Team still uses `/dashboard/resources`, whose page heading currently says Resources.
 
 ## Trips, Trip Sheets, and assignments
 
@@ -98,12 +98,11 @@ The independently protected `/dashboard/resources/[id]/assignments/pdf` endpoint
 
 No migration or Trip-level assignment record was needed. Assignments remain Trip Sheet-based; this grouping is presentation only.
 
-## Resource View, content, tasks, and notifications
+## Resource View, content, and notifications
 
 - **My Trips:** derives parent summaries from own assigned non-archived Trip Sheets; the summary utility shows ongoing/upcoming Trips, not full assignment history.
 - **My Trip Sheets:** own flat execution list grouped into Ongoing, Upcoming and Past. Detail is execution-first: Trip Sheet context, module cards, instructions, then parent context. Existing personal queries are independent of the Admin schedule.
 - **Markdown and cards:** bodies remain plain Markdown, safely rendered to web/PDF without automatic rewriting or stored generated HTML. Template cards are copied on creation; Trip Sheet cards are independent snapshots. URLs must be relative under `/module-cards/`. Admins see both card categories; membership unions govern resource visibility. Public static URLs are not access-controlled by this UI filtering.
-- **Tasks:** Admin central list and Trip task sections support creation, assignment, editing, deletion, completion/reopening, and comments. An active assignee can see their own tasks, change completion status, and append comments. Overdue is derived from due timestamp and incomplete status. Comments are permanent except when the parent task is deleted. Tasks do not appear on calendars or generate notifications.
 - **Notifications:** manual Trip-level sends only, currently allowed for active visible Trip state. One email per unique assigned user includes their relevant Trip Sheets; history records sends and recipients. The removed assignment-email queue/cron workflow must not be rebuilt implicitly.
 
 ## Project map
@@ -121,13 +120,14 @@ Paths below are source locations; bracketed segments are dynamic Next.js paramet
 | Calendar | `app/dashboard/calendar/page.tsx`, `app/dashboard/calendar/WeeklyTripSheetDrawer.tsx`, `app/dashboard/calendar/TripSheetCalendar.tsx` |
 | Team / schedules | `app/dashboard/resources/page.tsx`, `app/dashboard/resources/actions.ts`, `app/dashboard/resources/[id]/assignments/page.tsx`, `app/dashboard/resources/[id]/assignments/ResourceScheduleRows.tsx` |
 | Schedule data / PDF | `lib/resource-assignment-schedule.server.ts`, `lib/resource-assignment-schedule.ts`, `lib/resource-assignment-schedule-pdf.ts`, `app/dashboard/resources/[id]/assignments/pdf/route.ts` |
-| Personal work | `app/my-trips/page.tsx`, `app/my-trip-sheets/page.tsx`, `app/my-trip-sheets/[id]/page.tsx`, `app/my-tasks/page.tsx`, `app/lib/assigned-trips.ts` |
-| Tasks | `app/dashboard/tasks/page.tsx`, `app/tasks/data.ts`, `app/tasks/actions.ts`, `lib/trip-tasks.ts` |
+| Personal work | `app/my-trips/page.tsx`, `app/my-trip-sheets/page.tsx`, `app/my-trip-sheets/[id]/page.tsx`, `app/lib/assigned-trips.ts` |
 | Lookups / templates | `app/dashboard/companies/page.tsx`, `app/dashboard/schools/page.tsx`, `app/dashboard/templates/page.tsx`, `app/dashboard/trip-sheets/template-card-copy.ts` |
 | Itinerary / notifications | `app/dashboard/trips/[id]/pdf/route.ts`, `lib/pdf.ts`, `lib/client-itinerary-html.ts`, `app/dashboard/trips/trip-notifications.ts`, `lib/email.ts` |
 | SQL / regression checks | `sql/`, `sql/verification/`, `sql/tests/`, `tests/resource-assignment-schedule.mjs` |
 
 ## Boundaries and evidence
+
+Tasks have been removed from the application. Legacy task URLs redirect to Trips or My Trips; old task query links on Trip Details return to the Trip itinerary. Task database tables and records remain outside the application and their existing foreign keys can still affect deletion. See [DATABASE.md](DATABASE.md).
 
 The repository lacks a complete base schema. Application guards and scoped queries do not establish production RLS: historical reports say RLS was disabled on several operational tables, and the multi-role migration preserves existing enabled/disabled states. See [DATABASE.md](DATABASE.md) before security or schema work.
 
@@ -139,6 +139,7 @@ No assignment acceptance/decline, availability negotiation, automated staffing/c
 
 | Date | Change | Description |
 |---|---|---|
+| 2026-12-23 | Retire Tasks application | Removed task navigation, controls and data access; retained legacy redirects and existing database records. |
 | 2026-11-12 | Implement template archive/restore | Documented idempotent Admin actions, temporary listing controls, active-only creation choices and server validation while retaining historical references. |
 | 2026-11-12 | Add optional template destinations | Documented Create/Edit/Duplicate destination handling, preserved cards/defaults, unarchived copies, and the unexecuted schema synchronization record. |
 | 2026-11-12 | Standardize current architecture and workflows | Reconciled independent permissions, tasks, workspace navigation and grouped resource schedules/PDF; added a verified project map and separated historical/live-state claims. |

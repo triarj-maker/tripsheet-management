@@ -32,14 +32,6 @@ assert.deepEqual(Array.from(grouped, group => group.date), ['2026-11-12', '2026-
 assert.deepEqual(Array.from(grouped[0].rows, sheet => sheet.id), ['early', 'late'])
 assert.equal(grouped.flatMap(group => group.rows).filter(sheet => sheet.id === 'multi').length, 1)
 assert.equal(helpers.formatTripSheetDay('2026-11-12'), 'Thursday, 12 November 2026')
-assert.equal(helpers.getTripDetailTab({}), 'trip-sheets')
-for (const query of [{ tab: 'tasks' }, { task: 'task' }, { newTask: '1' }, { tab: 'trip-sheets', task: 'task' }]) assert.equal(helpers.getTripDetailTab(query), 'tasks')
-assert.equal(helpers.getTripDetailTab({ tab: 'invalid' }), 'trip-sheets')
-const taskLink = helpers.tripDetailTabHref('trip', { task: 'task', newTask: '1', success: 'ok' }, 'tasks')
-assert(taskLink.includes('task=task') && taskLink.includes('newTask=1') && taskLink.includes('success=ok'))
-const sheetsLink = helpers.tripDetailTabHref('trip', { task: 'task', newTask: '1' }, 'trip-sheets')
-assert(!sheetsLink.includes('task=') && !sheetsLink.includes('newTask='))
-assert.equal(helpers.getTripDetailTab(Object.fromEntries(new URL(taskLink, 'https://test').searchParams)), 'tasks')
 const Grouped = (await load('../app/dashboard/trips/[id]/GroupedTripSheets.tsx', {
   'react/jsx-runtime': jsx, 'next/link': { default: Link }, '@/lib/time': time,
   './trip-detail-presentation': helpers,
@@ -57,47 +49,21 @@ assert(html.includes('Thursday, 12 November 2026') && html.includes('2 Trip Shee
 // Controlled selection/search are covered by trip-sheet-operations.mjs.
 const Bulk = () => null
 
-// The opt-in task refresh updates the page badge only after a successful save.
-let refreshed = 0, result = { ok: true }, completion = false, stateCalls = 0, stateValues = []
-const Row = (await load('../app/tasks/TaskTableRow.tsx', {
-  'react/jsx-runtime': jsx, 'next/link': { default: Link }, 'next/navigation': { useRouter: () => ({ refresh() { refreshed++ } }) },
-  react: {
-    useRef: () => ({ current: false }),
-    useState: initial => { const index = stateCalls++; return [index === 0 ? completion : initial, value => { stateValues.push(value); if (index === 0) completion = value }] },
-  },
-  '@/lib/trip-tasks': await load('../lib/trip-tasks.ts'), './actions': { setTripTaskStatus: async () => result }, './TaskStatusBadge': { default: Null },
-})).default
 function nodes(node) { return !node || typeof node !== 'object' ? [] : [node, ...React.Children.toArray(node.props?.children).flatMap(nodes)] }
-for (const refresh of [false, true]) {
-  stateCalls = 0
-  const checkbox = nodes(Row({ task: { id: 'task', title: 'Task', trip_id: 'trip', status: 'pending' }, detailHref: '/task', refreshOnStatusChange: refresh })).find(node => node.type === 'input')
-  await checkbox.props.onChange({ currentTarget: { checked: true } })
-  assert.equal(refreshed, refresh ? 1 : 0)
-}
-stateCalls = 0; result = { ok: false, error: 'Denied' }; completion = false
-const failed = nodes(Row({ task: { id: 'task', title: 'Task', status: 'pending' }, detailHref: '/task', refreshOnStatusChange: true })).find(node => node.type === 'input')
-await failed.props.onChange({ currentTarget: { checked: true } })
-assert.equal(refreshed, 1)
-assert.equal(completion, false)
-assert(stateValues.includes('Denied'))
 
 const TripHeader = (await load('../app/dashboard/trips/[id]/TripHeader.tsx', { 'react/jsx-runtime': jsx })).default
-const taskHelpers = await load('../lib/trip-tasks.ts')
+const TripDetailTabs = ({ sheets }) => sheets
 const roles = await load('../lib/roles.ts')
 const tripHelpers = await load('../lib/trip-sheets.ts')
 let authorized = true, queryLog = []
-const task = { id: 'task', title: 'Task', status: 'pending', due_at: '2000-01-01T00:00:00Z' }
-const TaskList = () => null, TaskPanel = () => null
 const page = (await load('../app/dashboard/trips/[id]/page.tsx', {
-  'react/jsx-runtime': jsx, 'next/link': { default: Link }, 'next/navigation': { redirect() { throw Error('redirect') } },
+  'react/jsx-runtime': jsx, 'next/link': { default: Link }, 'next/navigation': { redirect(path) { throw Object.assign(Error('redirect'), { path }) } },
   '@/app/dashboard/AdminNav': { default: Null }, '@/lib/roles': roles,
   '@/app/dashboard/calendar/conflicts': { getConflictingTripSheetIds: () => new Set() },
-  '@/lib/trip-colors': { getTripColorStyle: () => ({}) }, '@/lib/time': time, '@/lib/trip-tasks': taskHelpers,
-  '@/app/tasks/TaskList': { default: TaskList }, '@/app/tasks/TaskDetailPanel': { default: TaskPanel },
+  '@/lib/trip-colors': { getTripColorStyle: () => ({}) }, '@/lib/time': time,
   '@/lib/trip-sheets': tripHelpers, '@/lib/trip-workflow': await load('../lib/trip-workflow.ts'),
   '../SendTripNotificationButton': { default: Null }, './DownloadTripPdfButton': { default: Null },
-  './BulkTripSheetAssignmentForm': { default: Bulk }, './TripHeader': { default: TripHeader }, './GroupedTripSheets': { default: Grouped },
-  './trip-detail-presentation': helpers,
+  './BulkTripSheetAssignmentForm': { default: Bulk }, './TripHeader': { default: TripHeader }, './TripDetailTabs': { default: TripDetailTabs }, './GroupedTripSheets': { default: Grouped },
   '../../lib': { requireAdmin: async () => {
     if (!authorized) throw Error('denied')
     return { profile: { is_active: true, is_admin: true }, supabase: { from(table) {
@@ -109,28 +75,29 @@ const page = (await load('../app/dashboard/trips/[id]/page.tsx', {
       }
       function result() {
         return { data: table === 'trips' ? { id: 'trip', title: 'Trip', start_date: '2026-11-12', end_date: '2026-11-15', is_archived: false, workflow_state: 'active' }
-          : table === 'trip_sheets' ? sheets : table === 'trip_tasks' ? [task] : table === 'trip_notifications' ? null : [] }
+          : table === 'trip_sheets' ? sheets : table === 'trip_notifications' ? null : [] }
       }
       return q
     } } }
   } },
 })).default
-for (const query of [{}, { tab: 'tasks' }, { task: 'task' }, { newTask: '1' }]) {
+// The itinerary is always visible, and removed workspace links redirect before
+// querying any Trip data. Existing feedback parameters survive the redirect.
+const tree = await page({ params: Promise.resolve({ id: 'trip' }), searchParams: Promise.resolve({}) })
+const elements = nodes(tree)
+const tripTabs = elements.find(node => node.type === TripDetailTabs)
+assert(tripTabs)
+assert(nodes(tripTabs.props.sheets).some(node => node.type === Bulk))
+assert(nodes(tripTabs.props.sheets).some(node => node.type === 'section' && node.props['aria-label'] === 'Trip Sheets' && !node.props.hidden))
+assert(!queryLog.some(log => ['trip_tasks', 'trip_task_comments'].includes(log.table)))
+assert(!renderToStaticMarkup(tree).includes('Tasks'))
+const primarySheetQuery = queryLog.find(log => log.table === 'trip_sheets')
+assert(!primarySheetQuery.filters.some(([key]) => key === 'is_archived'))
+for (const query of [{ tab: 'tasks' }, { task: 'task' }, { newTask: '1' }, { tab: 'trip-sheets' }]) {
   queryLog = []
-  const tree = await page({ params: Promise.resolve({ id: 'trip' }), searchParams: Promise.resolve(query) })
-  const elements = nodes(tree)
-  const taskList = elements.find(node => node.type === TaskList)
-  assert.equal(Boolean(taskList), helpers.getTripDetailTab(query) === 'tasks')
-  if (taskList) assert.equal(taskList.props.refreshOnStatusChange, true)
-  const panel = elements.find(node => node.type === TaskPanel)
-  if (query.task || query.newTask) {
-    assert(panel)
-    assert.equal(panel.props.returnTo, '/dashboard/trips/trip?tab=tasks')
-    assert.equal(panel.props.closeHref, '/dashboard/trips/trip?tab=tasks')
-  }
-  const primarySheetQuery = queryLog.find(log => log.table === 'trip_sheets')
-  assert(!primarySheetQuery.filters.some(([key]) => key === 'is_archived'))
-  assert(elements.some(node => React.Children.toArray(node.props?.children).some(child => typeof child === 'string' && child.includes('1 overdue'))))
+  await assert.rejects(page({ params: Promise.resolve({ id: 'trip' }), searchParams: Promise.resolve({ ...query, success: 'Saved' }) }),
+    error => error.path === '/dashboard/trips/trip?success=Saved')
+  assert.equal(queryLog.length, 0)
 }
 authorized = false; queryLog = []
 await assert.rejects(page({ params: Promise.resolve({ id: 'trip' }), searchParams: Promise.resolve({}) }), /denied/)
@@ -188,4 +155,4 @@ for (const [mode, replace] of [['assign_selected', false], ['assign_selected', t
     assert.equal(assignmentRows.filter(row => row.trip_sheet_id === 's2').length, 1)
   }
 }
-console.log('PASS: date grouping/sorting, multi-day uniqueness, URL tabs/deep links, opt-in task refresh/rollback, server guards and unchanged archive visibility.')
+console.log('PASS: date grouping/sorting, multi-day uniqueness, retired workspace redirects, visible itinerary, no task queries, server guards and unchanged archive visibility.')
